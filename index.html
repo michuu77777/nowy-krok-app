@@ -1,0 +1,73 @@
+const SUPABASE_CHAT_CONFIG = {
+    projectUrl: 'https://irfvbjhnoodyrlvzeyok.supabase.co',
+    anonKey: 'TWOJ-ANON-PUBLIC-KEY',
+    pollIntervalMs: 4000
+};
+
+function getSupabaseRestUrl(query = '') {
+    if (!SUPABASE_CHAT_CONFIG.projectUrl || !SUPABASE_CHAT_CONFIG.anonKey || SUPABASE_CHAT_CONFIG.anonKey.includes('TWOJ-ANON')) {
+        return null;
+    }
+    return `${SUPABASE_CHAT_CONFIG.projectUrl}/rest/v1/chat_messages${query}`;
+}
+
+function getSupabaseHeaders(isPost = false) {
+    const headers = {
+        'apikey': SUPABASE_CHAT_CONFIG.anonKey,
+        'Authorization': `Bearer ${SUPABASE_CHAT_CONFIG.anonKey}`
+    };
+    if (isPost) {
+        headers['Content-Type'] = 'application/json';
+        headers['Prefer'] = 'return=representation';
+    }
+    return headers;
+}
+
+async function syncCloudChat(type) {
+    const url = getSupabaseRestUrl(`?room=eq.${encodeURIComponent(type)}&order=created_at.asc`);
+    if (!url) return;
+
+    try {
+        const response = await fetch(url, {
+            method: 'GET',
+            headers: getSupabaseHeaders(false)
+        });
+        if (!response.ok) return;
+
+        const remoteRows = await response.json();
+        const baseMessages = ADDICTION_DATA[type].initialMessages;
+        const normalizedRemote = remoteRows.map(row => ({
+            author: row.author || 'Anonim',
+            time: row.time || 'Teraz',
+            text: row.text || '',
+            isMine: row.author === state.nickname
+        }));
+
+        state.messages[type] = [...baseMessages, ...normalizedRemote];
+        if (state.currentAddiction === type && state.currentTab === 'chat') {
+            renderChat();
+        }
+    } catch (e) {
+        // Bezpieczny fallback do lokalnego stanu przy braku sieci
+    }
+}
+
+async function pushMessageToCloud(type, msg) {
+    const url = getSupabaseRestUrl('');
+    if (!url) return;
+
+    try {
+        await fetch(url, {
+            method: 'POST',
+            headers: getSupabaseHeaders(true),
+            body: JSON.stringify({
+                room: type,
+                author: msg.author,
+                time: msg.time,
+                text: msg.text
+            })
+        });
+    } catch (e) {
+        showToast('Wysłano lokalnie – brak połączenia z chmurą.');
+    }
+}
